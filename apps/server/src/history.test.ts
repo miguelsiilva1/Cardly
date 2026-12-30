@@ -9,6 +9,8 @@ let clock = 9_000_000;
 let ids = 0;
 const rng = seededRng(3);
 const deps = (): Deps => ({ now: clock, rng, newId: () => `id${++ids}` });
+/** Someone is still at the table, so the idle pause never kicks in. */
+const attended = (room: RoomState): RoomState => ({ ...room, lastActivity: clock });
 
 const send = (room: RoomState, playerId: string | null, msg: ClientMessage, userId: string | null = null): Outcome =>
   handleMessage(room, playerId, msg, deps(), userId);
@@ -39,8 +41,8 @@ function runAlarms(room: RoomState, stop: (r: RoomState) => boolean) {
   const records: MatchRecord[] = [];
   let guard = 0;
   while (!stop(room) && guard++ < 5000) {
-    clock = nextAlarmAt(room, clock);
-    const o = handleAlarm(room, deps());
+    clock = nextAlarmAt(attended(room), clock);
+    const o = handleAlarm(attended(room), deps());
     if (!o) throw new Error("alarm did nothing");
     if (o.record) records.push(o.record);
     room = o.room;

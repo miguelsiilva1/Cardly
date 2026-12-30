@@ -72,7 +72,7 @@ apps/web  ──WebSocket──►  Room Durable Object  ──uses──►  pa
 - On reconnect, the token restores the same seat and sends a fresh per-player view.
 - Disconnected players keep their seat; indicator shown to others.
 - Turn timer keeps running while disconnected; on expiry, auto-play happens (so the table never stalls).
-- After 20 minutes with no action (and no running timer), the server closes the room's connections so the Durable Object can be evicted; the client shows "Mesa em pausa" with a button to reconnect. Finished or abandoned rooms are deleted after 24h of inactivity.
+- After 20 minutes with no player action, the server stops the game timers (auto-play and bot moves do not count as actions) and closes the room's connections so the Durable Object can be evicted; the client shows "Mesa em pausa" with a button to reconnect. Finished or abandoned rooms are deleted after 24h of inactivity.
 - WebSocket Hibernation is off. In local testing it made each message cost ~90ms and a burst of messages froze the Worker. The idle close above bounds compute time instead (a forgotten tab costs at most ~150 GB-s of the 13,000 GB-s daily free allowance).
 - Each connection is limited to 15 messages per second; rejected actions do not write to storage.
 

@@ -8,6 +8,8 @@ let clock = 5_000_000;
 let ids = 0;
 const rng = seededRng(9);
 const deps = (): Deps => ({ now: clock, rng, newId: () => `id${++ids}` });
+/** Someone is still at the table, so the idle pause never kicks in. */
+const attended = (room: RoomState): RoomState => ({ ...room, lastActivity: clock });
 
 const send = (room: RoomState, playerId: string | null, msg: ClientMessage): Outcome =>
   handleMessage(room, playerId, msg, deps());
@@ -126,7 +128,7 @@ describe("gringo play", () => {
     expect(nextAlarmAt(room, clock)).toBe(room.windowDeadline);
     expect(errorOf(send(room, bySeat[next]!, { type: "G_DRAW" }))).toBe("DRAW_LOCKED");
     clock += 3_000;
-    room = handleAlarm(room, deps())!.room;
+    room = handleAlarm(attended(room), deps())!.room;
     expect(room.gringo!.window).toBeNull();
     expect(room.windowDeadline).toBeNull();
     expect(room.turnDeadline).toBe(clock + 60_000);
@@ -164,12 +166,12 @@ describe("gringo play", () => {
     let guard = 0;
     while (room.gringo!.phase === "PLAYING" && guard++ < 500) {
       clock = nextAlarmAt(room, clock);
-      room = handleAlarm(room, deps())!.room;
+      room = handleAlarm(attended(room), deps())!.room;
     }
     expect(room.gringo!.phase).toBe("ROUND_RESULT");
     expect(room.continueDeadline).toBe(clock + 30_000);
     clock = room.continueDeadline!;
-    room = handleAlarm(room, deps())!.room;
+    room = handleAlarm(attended(room), deps())!.room;
     expect(room.gringo!.phase).toBe("PEEK");
     expect(room.gringo!.roundNumber).toBe(2);
     expect(room.gringo!.firstSeat).toBe((first + 1) % 3);
@@ -189,7 +191,7 @@ describe("gringo play", () => {
     while (room.gringo!.phase === "PLAYING" && guard++ < 500) {
       const before = room.gringo!;
       clock = nextAlarmAt(room, clock);
-      room = handleAlarm(room, deps())!.room;
+      room = handleAlarm(attended(room), deps())!.room;
       if (before.turnSeat === leaver && !before.window && room.gringo!.turnSeat !== leaver) botTurns++;
     }
     expect(botTurns).toBeGreaterThan(0);
@@ -201,7 +203,7 @@ describe("gringo play", () => {
     let guard = 0;
     while (room.gringo!.phase === "PLAYING" && guard++ < 500) {
       clock = nextAlarmAt(room, clock);
-      room = handleAlarm(room, deps())!.room;
+      room = handleAlarm(attended(room), deps())!.room;
     }
     const host = room.hostId!;
     const o = send(room, host, { type: "END_MATCH" });

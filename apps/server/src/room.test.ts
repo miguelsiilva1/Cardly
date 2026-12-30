@@ -21,6 +21,8 @@ let clock = 1_000_000;
 let ids = 0;
 const rng = seededRng(1);
 const deps = (): Deps => ({ now: clock, rng, newId: () => `id${++ids}` });
+/** Someone is still at the table, so the idle pause never kicks in. */
+const attended = (room: RoomState): RoomState => ({ ...room, lastActivity: clock });
 
 function send(room: RoomState, playerId: string | null, msg: ClientMessage): Outcome {
   return handleMessage(room, playerId, msg, deps());
@@ -297,12 +299,12 @@ describe("timers", () => {
     let { room } = started();
     while (room.sueca!.phase === "PLAYING") {
       clock = room.turnDeadline!;
-      room = handleAlarm(room, deps())!.room;
+      room = handleAlarm(attended(room), deps())!.room;
     }
     expect(room.sueca!.phase).toBe("HAND_RESULT");
     expect(room.continueDeadline).toBe(clock + 15_000);
     clock = room.continueDeadline!;
-    room = handleAlarm(room, deps())!.room;
+    room = handleAlarm(attended(room), deps())!.room;
     expect(room.sueca!.phase).toBe("PLAYING");
     expect(room.sueca!.handNumber).toBe(2);
   });
@@ -311,7 +313,7 @@ describe("timers", () => {
     let { room, players } = started();
     while (room.sueca!.phase === "PLAYING") {
       clock = room.turnDeadline!;
-      room = handleAlarm(room, deps())!.room;
+      room = handleAlarm(attended(room), deps())!.room;
     }
     for (const p of players.slice(0, 3)) room = send(room, p.playerId, { type: "CONTINUE" }).room;
     expect(room.sueca!.phase).toBe("HAND_RESULT");
@@ -327,9 +329,29 @@ describe("timers", () => {
     expect(nextAlarmAt(room, clock + IDLE_CLOSE_MS)).toBe(clock + ROOM_TTL_MS);
   });
 
-  it("a running turn timer is never idle", () => {
-    const { room } = started();
-    expect(isIdle(room, clock + IDLE_CLOSE_MS * 10)).toBe(false);
+  it("an abandoned match stops playing after 20 min and expires after 24h", () => {
+    let { room } = started();
+    const left = clock;
+    let guard = 0;
+    while (!isIdle(room, clock) && guard++ < 1000) {
+      clock = nextAlarmAt(room, clock);
+      room = handleAlarm(room, deps())?.room ?? room;
+    }
+    expect(clock).toBe(left + IDLE_CLOSE_MS);
+    expect(room.status).toBe("PLAYING");
+    expect(handleAlarm(room, deps())).toBeNull();
+    expect(nextAlarmAt(room, clock)).toBe(left + ROOM_TTL_MS);
+    expect(isExpired(room, left + ROOM_TTL_MS)).toBe(true);
+  });
+
+  it("a player coming back resumes the match with the time that was left", () => {
+    const { room, players } = started();
+    room.turnDeadline = clock + IDLE_CLOSE_MS + 5_000;
+    clock += IDLE_CLOSE_MS + 60 * 60 * 1000;
+    const back = send(room, null, { type: "HELLO", name: "Ana", token: players[0]!.token }).room;
+    expect(isIdle(back, clock)).toBe(false);
+    expect(back.turnDeadline).toBe(clock + 5_000);
+    expect(nextAlarmAt(back, clock)).toBe(clock + 5_000);
   });
 
   it("idle rooms expire after 24h", () => {

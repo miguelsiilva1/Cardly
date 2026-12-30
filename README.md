@@ -71,7 +71,7 @@ flowchart LR
 - **Per-player views.** Every update is built for its recipient: public table state plus that player's own cards. Other hands, the draw pile and reconnect tokens never leave the server. In Gringo, a card a player may look at is sent once and shown briefly, so players must remember their cards.
 - **Stale actions are rejected.** Sueca actions carry the state version; time-critical Gringo actions name the discard they answer.
 - **Timers live on the server** (Durable Object alarms): turn timeouts, bot moves, the Gringo draw lock after each discard, and the pause before the next hand.
-- **Free-tier friendly.** After 20 minutes without activity a room closes its connections so it stops using compute; players tap "Voltar à mesa" to return. Idle rooms are deleted after 24 hours.
+- **Free-tier friendly.** After 20 minutes without a player action a room stops its timers (auto-play and bots included) and closes its connections so it stops using compute; players tap "Voltar à mesa" to return. Idle rooms are deleted after 24 hours.
 - **History.** A signed-in player's Supabase token is verified by the Worker when they join. When a game ends with a signed-in player at the table, the Worker saves it through a database function only the server can call.
 
 The full specification, including every rule decision, is in [docs/SPEC.md](docs/SPEC.md).
