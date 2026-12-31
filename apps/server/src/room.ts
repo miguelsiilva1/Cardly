@@ -17,8 +17,9 @@ import type { MatchRecord } from "./supabase";
 /** Rooms nobody touched for this long are deleted. */
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 /**
- * With no action for this long, the server closes every connection so the
- * Durable Object can be evicted and stops using free-plan compute time.
+ * With no player action for this long, the server stops the game timers and
+ * closes every connection, so the Durable Object can be evicted. Auto-play and
+ * bot moves are not player actions: an abandoned match must not play on forever.
  */
 export const IDLE_CLOSE_MS = 20 * 60 * 1000;
 
@@ -316,6 +317,7 @@ export function handleMessage(
 
 function apply(input: RoomState, playerId: string | null, msg: ClientMessage, deps: Deps, userId: string | null): Outcome {
   const room: RoomState = structuredClone(input);
+  if (isIdle(input, deps.now)) shiftDeadlines(room, deps.now - (input.lastActivity + IDLE_CLOSE_MS));
   room.lastActivity = deps.now;
 
   if (msg.type === "HELLO") {
@@ -551,7 +553,7 @@ function backToLobby(room: RoomState): void {
 /** Server timers: bot moves, auto-play on turn timeout, next hand after the result screen. */
 export function handleAlarm(input: RoomState, deps: Deps): Outcome | null {
   const room: RoomState = structuredClone(input);
-  if (paused(room)) return null;
+  if (paused(room) || isIdle(room, deps.now)) return null;
   if (room.game === "gringo") return gringoAlarm(room, deps);
   const s = room.sueca;
   if (s?.phase === "PLAYING" && room.turnDeadline !== null && deps.now >= room.turnDeadline) {
@@ -584,19 +586,24 @@ function gringoAlarm(room: RoomState, deps: Deps): Outcome | null {
 const deadlines = (room: RoomState) =>
   [room.turnDeadline, room.windowDeadline ?? null, room.continueDeadline].filter((t): t is number => t !== null);
 
+/** Back from an idle pause: timers go on from where they stopped. */
+function shiftDeadlines(room: RoomState, by: number): void {
+  if (room.turnDeadline !== null) room.turnDeadline += by;
+  if (room.windowDeadline != null) room.windowDeadline += by;
+  if (room.continueDeadline !== null) room.continueDeadline += by;
+}
+
 export function nextAlarmAt(room: RoomState, now: number): number {
-  const pending = deadlines(room);
-  if (pending.length > 0) return Math.min(...pending);
-  const idleAt = room.lastActivity + IDLE_CLOSE_MS;
-  return now < idleAt ? idleAt : room.lastActivity + ROOM_TTL_MS;
+  if (isIdle(room, now)) return room.lastActivity + ROOM_TTL_MS;
+  return Math.min(room.lastActivity + IDLE_CLOSE_MS, ...deadlines(room));
 }
 
 export function isIdle(room: RoomState, now: number): boolean {
-  return deadlines(room).length === 0 && now >= room.lastActivity + IDLE_CLOSE_MS;
+  return now >= room.lastActivity + IDLE_CLOSE_MS;
 }
 
 export function isExpired(room: RoomState, now: number): boolean {
-  return deadlines(room).length === 0 && now >= room.lastActivity + ROOM_TTL_MS;
+  return now >= room.lastActivity + ROOM_TTL_MS;
 }
 
 export function snapshot(room: RoomState, connectedIds: ReadonlySet<string>): RoomSnapshot {
